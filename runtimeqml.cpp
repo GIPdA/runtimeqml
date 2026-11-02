@@ -122,11 +122,25 @@ public:
             return url;
         qCDebug(log, "Intercepting: %s", qPrintable(url_str));//*/
 
-        if (filesMap.count(url) > 0) {
-            //qCDebug(log, "Intercepted: %s to %s", qPrintable(url.toString()), qPrintable(filesMap[url].toString()));
-            return filesMap[url];
-        }
-        return url;
+        auto const found = filesMap.find(url);
+        if (found == filesMap.end())
+            return url;
+
+        //qCDebug(log, "Intercepted: %s to %s", qPrintable(url.toString()), qPrintable(found->second.toString()));
+        if (generation == 0)
+            return found->second;
+
+        // A URL per reload: since Qt 6.8, a compilation unit still registered for a URL
+        // (anything left alive holds it) is reused as is, without looking at the file.
+        // The query is ignored when reading the local file.
+        QUrl target = found->second;
+        target.setQuery(QStringLiteral("reload=%1").arg(generation));
+        return target;
+    }
+
+    //! Called on each reload, before loading again.
+    void nextGeneration() {
+        generation++;
     }
 
     //! Intercepts 'source' to be replaced by 'target'
@@ -137,6 +151,7 @@ public:
 
 private:
     std::map<QUrl,QUrl> filesMap;
+    int generation {0};
 };
 
 
@@ -301,6 +316,7 @@ class RuntimeQmlPrivate
         }
 
         engine->clearComponentCache();
+        urlInterceptor.nextGeneration();
         // TODO: test with network files
         // TODO: QString path to QUrl doesn't work under Windows with load() (load fail)
         engine->load(mainQmlFile);
