@@ -5,6 +5,8 @@ StaticLibrary {
     Depends { name: 'cpp' }
     Depends { name: "Qt.core" }
     Depends { name: "Qt.quick" }
+    //! QQmlMetaType, to forget the compiled files on reload
+    Depends { name: "Qt.qml-private" }
 
     files: [
         "runtimeqml.cpp",

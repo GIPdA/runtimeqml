@@ -1,6 +1,6 @@
 # Qt Quick Runtime Reloader
 
-QT += core qml quick
+QT += core qml quick qml-private
 
 INCLUDEPATH += $$PWD
 

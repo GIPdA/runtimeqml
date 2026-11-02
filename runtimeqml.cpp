@@ -10,6 +10,9 @@
 #include <QQuickWindow>
 #include <QXmlStreamReader>
 
+#include <private/qqmlmetatype_p.h>
+#include <private/qv4compileddata_p.h>
+
 #include <map>
 
 static Q_LOGGING_CATEGORY(log, "RuntimeQml")
@@ -127,20 +130,24 @@ public:
             return url;
 
         //qCDebug(log, "Intercepted: %s to %s", qPrintable(url.toString()), qPrintable(found->second.toString()));
-        if (generation == 0)
-            return found->second;
-
-        // A URL per reload: since Qt 6.8, a compilation unit still registered for a URL
-        // (anything left alive holds it) is reused as is, without looking at the file.
-        // The query is ignored when reading the local file.
-        QUrl target = found->second;
-        target.setQuery(QStringLiteral("reload=%1").arg(generation));
-        return target;
+        return found->second;
     }
 
-    //! Called on each reload, before loading again.
-    void nextGeneration() {
-        generation++;
+    //! Forgets the compiled files, for the next load to compile them again.
+    //! Since Qt 6.8, a compilation unit still registered for a URL is reused as is,
+    //! without looking at the file, and it stays registered as long as anything holds
+    //! it (an object left alive). Objects of the old one keep it.
+    //! Only while the type loader thread is stopped, as after clearComponentCache().
+    void forgetCompiledFiles() {
+        int count = 0;
+        for (auto const& [source, target] : filesMap) {
+            if (auto const unit = QQmlMetaType::obtainCompilationUnit(target)) {
+                QQmlMetaType::unregisterInternalCompositeType(unit);
+                count++;
+            }
+        }
+        if (count > 0)
+            qCDebug(log, "Forgot %d compiled files still in use.", count);
     }
 
     //! Intercepts 'source' to be replaced by 'target'
@@ -151,7 +158,6 @@ public:
 
 private:
     std::map<QUrl,QUrl> filesMap;
-    int generation {0};
 };
 
 
@@ -316,7 +322,7 @@ class RuntimeQmlPrivate
         }
 
         engine->clearComponentCache();
-        urlInterceptor.nextGeneration();
+        urlInterceptor.forgetCompiledFiles();
         // TODO: test with network files
         // TODO: QString path to QUrl doesn't work under Windows with load() (load fail)
         engine->load(mainQmlFile);
